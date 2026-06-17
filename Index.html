@@ -1,0 +1,626 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>ART AR (Kids Edition)</title>
+    
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Mali:wght@400;500;600;700&display=swap" rel="stylesheet">
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/control_utils/control_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+    
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js" crossorigin="anonymous"></script>
+
+    <style>
+        body {
+            font-family: 'Mali', cursive;
+            touch-action: none;
+            user-select: none;
+            overflow: hidden;
+            background-color: #000;
+        }
+
+        .h-safe {
+            height: 100vh;
+            height: 100dvh;
+        }
+
+        /* Jelly Soft-Toy Theme Styles */
+        .jelly-btn {
+            border-radius: 30px;
+            border: 4px solid white;
+            box-shadow: 0 8px 0 rgba(0, 0, 0, 0.15);
+            transition: all 0.15s ease;
+        }
+        
+        .jelly-btn:active, .jelly-btn.simulated-active {
+            transform: translateY(8px);
+            box-shadow: 0 0 0 rgba(0, 0, 0, 0);
+        }
+
+        .jelly-box {
+            border-radius: 30px;
+            border: 4px solid white;
+            box-shadow: 0 8px 0 rgba(0, 0, 0, 0.1);
+        }
+
+        /* Animations */
+        @keyframes pop-correct {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.15); background-color: #4ade80; border-color: #fff; }
+            100% { transform: scale(1); }
+        }
+        .anim-correct {
+            animation: pop-correct 0.6s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+        }
+
+        @keyframes shake-wrong {
+            0%, 100% { transform: translateX(0); }
+            20% { transform: translateX(-15px) rotate(-2deg); background-color: #f87171; }
+            40% { transform: translateX(15px) rotate(2deg); }
+            60% { transform: translateX(-15px) rotate(-2deg); }
+            80% { transform: translateX(15px) rotate(2deg); }
+        }
+        .anim-wrong {
+            animation: shake-wrong 0.5s ease forwards;
+        }
+
+        /* Star particles for correct answer */
+        .star-particle {
+            position: absolute;
+            width: 20px;
+            height: 20px;
+            background-color: #ffd700;
+            clip-path: polygon(50% 0%, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%);
+            pointer-events: none;
+            animation: fly-out 0.8s ease-out forwards;
+        }
+        @keyframes fly-out {
+            0% { transform: translate(0, 0) scale(0.5) rotate(0deg); opacity: 1; }
+            100% { transform: translate(var(--tx), var(--ty)) scale(1.5) rotate(180deg); opacity: 0; }
+        }
+
+        /* Confetti emojis */
+        .confetti-emoji {
+            position: absolute;
+            font-size: 2rem;
+            pointer-events: none;
+            animation: fall linear forwards;
+        }
+        @keyframes fall {
+            0% { transform: translateY(-10vh) rotate(0deg); opacity: 1; }
+            100% { transform: translateY(110vh) rotate(360deg); opacity: 0; }
+        }
+
+        /* Progress Ring */
+        .progress-ring__circle {
+            transition: stroke-dashoffset 0.1s linear;
+            transform: rotate(-90deg);
+            transform-origin: 50% 50%;
+        }
+
+        /* AR Video & Canvas Layer (True Mirror) */
+        #camera-layer {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            z-index: 1;
+            object-fit: cover;
+            opacity: 0.45;
+        }
+        #ui-layer {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            z-index: 10;
+        }
+        
+        /* Cursor Layer */
+        #cursor-layer {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            pointer-events: none;
+            z-index: 100;
+        }
+        #ar-cursor {
+            position: absolute;
+            width: 60px; height: 60px;
+            margin-left: -30px; margin-top: -30px;
+            display: flex; justify-content: center; align-items: center;
+            opacity: 0;
+            transition: opacity 0.2s;
+        }
+        #ar-cursor.visible { opacity: 1; }
+        .cursor-star {
+            position: absolute;
+            font-size: 32px;
+            filter: drop-shadow(0 0 6px rgba(255,20,147,0.8));
+            z-index: 2;
+        }
+    </style>
+</head>
+<body class="w-screen h-safe bg-gradient-to-b from-sky-300 to-indigo-400 relative">
+
+    <video id="webcam" class="hidden" autoplay playsinline></video>
+    <canvas id="camera-layer"></canvas>
+
+    <div id="ui-layer" class="flex flex-col items-center justify-center p-4">
+
+        <div id="screen-loading" class="screen flex flex-col items-center justify-center w-full h-full text-center">
+            <div class="jelly-box bg-white/90 p-8 max-w-md w-full flex flex-col items-center">
+                <div class="text-6xl mb-4 animate-bounce">🎨</div>
+                <h1 class="text-3xl font-bold text-indigo-600 mb-2">กำลังเตรียมสีและพู่กัน...</h1>
+                <p class="text-gray-600 mb-6">กรุณากดอนุญาตให้ใช้กล้อง เพื่อให้เด็กๆ สนุกกับเวทมนตร์ AR นะคะ ✨</p>
+                <div class="w-16 h-16 border-8 border-sky-200 border-t-sky-500 rounded-full animate-spin"></div>
+            </div>
+        </div>
+
+        <div id="screen-start" class="screen hidden flex flex-col items-center justify-center w-full h-full text-center">
+            <div class="max-w-xl w-full flex flex-col items-center gap-6">
+                <h1 class="text-5xl md:text-7xl font-extrabold text-white drop-shadow-[0_4px_4px_rgba(0,0,0,0.3)] mb-4 leading-tight">
+                    🌟 ART AR 🌟<br><span class="text-3xl md:text-4xl text-yellow-300">(Kids Edition)</span>
+                </h1>
+                <div class="jelly-box bg-white/90 p-6 w-full text-lg text-indigo-700 font-semibold mb-4">
+                    <p>💡 วิธีเล่น 💡</p>
+                    <p>1. ยกมือขึ้นมาหน้ากล้อง 🖐️</p>
+                    <p>2. ใช้ "ปลายนิ้วชี้" เล็งไปที่ปุ่มที่ต้องการ 🎯</p>
+                    <p>3. ชี้ค้างไว้จนวงแหวนเต็มวง เพื่อเลือกคำตอบ! ⏳</p>
+                </div>
+                <button onclick="startGame()" class="hand-interact jelly-btn bg-pink-400 text-white text-3xl font-bold py-4 px-12 w-full max-w-sm hover:bg-pink-500 flex items-center justify-center gap-3">
+                    เริ่มเล่นเลย! 🚀
+                </button>
+            </div>
+        </div>
+
+        <div id="screen-game" class="screen hidden flex flex-col w-full h-full max-w-4xl mx-auto gap-4 py-2">
+            
+            <div class="flex justify-between items-center bg-white/80 rounded-full px-6 py-2 border-4 border-white shadow-md shrink-0">
+                <div class="text-xl md:text-2xl font-bold text-indigo-600">ข้อที่: <span id="q-number">1/10</span></div>
+                <div class="text-xl md:text-2xl font-bold text-pink-600">คะแนน: <span id="score">0</span> ⭐️</div>
+            </div>
+
+            <div class="jelly-box bg-white flex-1 flex items-center justify-center p-6 text-center shrink-1 overflow-hidden min-h-[120px]">
+                <h2 id="question-text" class="text-3xl md:text-5xl font-bold text-gray-800 leading-tight">
+                    คำถามจะปรากฏที่นี่?
+                </h2>
+            </div>
+
+            <div class="grid grid-cols-2 gap-4 h-[42%] min-h-[200px] shrink-0 pb-2">
+                <button id="btn-0" class="hand-interact jelly-btn bg-yellow-400 text-white text-2xl md:text-3xl font-bold p-2 flex items-center justify-center text-center break-words">ก</button>
+                <button id="btn-1" class="hand-interact jelly-btn bg-sky-400 text-white text-2xl md:text-3xl font-bold p-2 flex items-center justify-center text-center break-words">ข</button>
+                <button id="btn-2" class="hand-interact jelly-btn bg-pink-400 text-white text-2xl md:text-3xl font-bold p-2 flex items-center justify-center text-center break-words">ค</button>
+                <button id="btn-3" class="hand-interact jelly-btn bg-purple-400 text-white text-2xl md:text-3xl font-bold p-2 flex items-center justify-center text-center break-words">ง</button>
+            </div>
+
+        </div>
+
+        <div id="screen-result" class="screen hidden flex flex-col items-center justify-center w-full h-full text-center z-20">
+            <div class="jelly-box bg-white/95 p-8 max-w-lg w-full flex flex-col items-center gap-6">
+                <h1 class="text-5xl font-bold text-indigo-600">จบเกมแล้ว! 🎉</h1>
+                <div class="text-3xl font-semibold text-gray-700">หนูได้คะแนน</div>
+                <div class="text-8xl font-black text-pink-500 drop-shadow-md my-2"><span id="final-score">0</span><span class="text-5xl">/10</span></div>
+                <p id="result-message" class="text-2xl font-bold text-orange-500 mb-4">เก่งมากๆ เลย!</p>
+                <button onclick="resetGame()" class="hand-interact jelly-btn bg-green-400 text-white text-3xl font-bold py-4 px-10 w-full hover:bg-green-500">
+                    เล่นอีกครั้ง 🔄
+                </button>
+            </div>
+        </div>
+
+    </div>
+
+    <div id="cursor-layer">
+        <div id="ar-cursor">
+            <svg class="absolute w-[60px] h-[60px] z-1" width="60" height="60">
+                <circle cx="30" cy="30" r="26" fill="transparent" stroke="rgba(255,255,255,0.6)" stroke-width="6"/>
+                <circle id="cursor-ring" class="progress-ring__circle" cx="30" cy="30" r="26" fill="transparent" stroke="#ff1493" stroke-width="6" stroke-dasharray="163.36" stroke-dashoffset="163.36" stroke-linecap="round"/>
+            </svg>
+            <div class="cursor-star">🌸</div>
+        </div>
+    </div>
+
+    <script>
+        /* =========================================
+           1. GAME DATA (Question Pool Generation with Emojis)
+        ========================================= */
+        const allQuestions = [];
+        const templates = [
+            {q: "สีแดง 🍎 ผสม สีเหลือง 🍋 ได้สีอะไร?", a: "สีส้ม 🍊", w: ["สีเขียว 🟢", "สีม่วง 🟣", "สีดำ ⚫"]},
+            {q: "สีน้ำเงิน 💧 ผสม สีเหลือง 🍋 ได้สีอะไร?", a: "สีเขียว 🟢", w: ["สีส้ม 🍊", "สีม่วง 🟣", "สีแดง 🔴"]},
+            {q: "สีแดง 🍎 ผสม สีน้ำเงิน 💧 ได้สีอะไร?", a: "สีม่วง 🟣", w: ["สีชมพู 🌸", "สีส้ม 🍊", "สีน้ำตาล 🟤"]},
+            {q: "สีขาว ☁️ ผสม สีแดง 🍎 ได้สีอะไร?", a: "สีชมพู 🌸", w: ["สีส้ม 🍊", "สีเทา ⚪", "สีม่วงอ่อน 🟪"]},
+            {q: "สีดำ 🐈 ผสม สีขาว ☁️ ได้สีอะไร?", a: "สีเทา ⚪", w: ["สีน้ำตาล 🟤", "สีน้ำเงิน 🔵", "สีเหลือง 🟡"]},
+            {q: "แม่สีมีกี่สีเอ่ย?", a: "3 สี 🎨", w: ["2 สี 🖌️", "4 สี 🖍️", "5 สี ✏️"]},
+            {q: "ข้อใดคือแม่สีทั้งหมด?", a: "แดง เหลือง น้ำเงิน 🔴🟡🔵", w: ["แดง เขียว ส้ม 🔴🟢🍊", "ดำ ขาว เทา ⚫⚪🔘", "ชมพู ม่วง ฟ้า 🌸🟣🔵"]},
+            {q: "เส้นตรงแนวตั้ง ให้ความรู้สึกอย่างไร?", a: "มั่นคง แแข็งแรง 🏛️", w: ["เคลื่อนไหว 🏃", "อ่อนหวาน 🍬", "สับสน 🌀"]},
+            {q: "เส้นโค้ง ให้ความรู้สึกอย่างไร?", a: "นุ่มนวล อ่อนช้อย 🌊", w: ["แข็งกระด้าง 🧱", "อันตราย ⚠️", "หยุดนิ่ง 🛑"]},
+            {q: "เส้นซิกแซก (ฟันปลา) ให้ความรู้สึกอย่างไร?", a: "ตื่นเต้น ขัดแย้ง ⚡", w: ["สงบสุข 🕊️", "เรียบร้อย 📏", "เศร้า 😢"]},
+            {q: "เส้นประ ให้ความรู้สึกอย่างไร?", a: "ไม่ต่อเนื่อง ขาดหาย 🫥", w: ["แข็งแรงที่สุด 💪", "รวดเร็ว ⚡", "อบอุ่น 🔥"]},
+            {q: "รูปทรงใด ไม่มีมุมเลย?", a: "วงกลม 🔴", w: ["สามเหลี่ยม 🔺", "สี่เหลี่ยม 🟦", "ดาว ⭐"]},
+            {q: "พิซซ่า 1 ชิ้น 🍕 คล้ายรูปทรงใดมากที่สุด?", a: "สามเหลี่ยม 🔺", w: ["วงกลม 🔴", "สี่เหลี่ยม 🟦", "วงรี 🥚"]},
+            {q: "กล่องของขวัญ 🎁 คล้ายรูปทรงใด?", a: "สี่เหลี่ยม 🟦", w: ["วงกลม 🔴", "วงรี 🥚", "สามเหลี่ยม 🔺"]},
+            {q: "ไข่ไก่ 🥚 มีรูปร่างคล้ายอะไร?", a: "วงรี 🥚", w: ["วงกลม 🔴", "สี่เหลี่ยม 🟦", "เส้นตรง ➖"]},
+            {q: "ถ้าอยากระบายสีน้ำ ต้องใช้อะไรคู่กัน?", a: "พู่กัน 🖌️", w: ["ดินสอ ✏️", "ยางลบ 🧽", "กรรไกร ✂️"]},
+            {q: "ถ้าวาดยึกยือผิด จะใช้อะไรลบดีนะ?", a: "ยางลบ 🧽", w: ["ไม้บรรทัด 📏", "สีเทียน 🖍️", "กาว 🧴"]},
+            {q: "สีอะไรที่เด็กๆ มักใช้ฝนและระบายง่ายที่สุด?", a: "สีเทียน 🖍️", w: ["สีน้ำ 🎨", "สีน้ำมัน 🛢️", "สีสเปรย์ 💨"]},
+            {q: "จานสี มีไว้ทำอะไรจ๊ะ?", a: "ผสมสี 🎨", w: ["ใส่อาหาร 🍽️", "วาดรูป 📝", "ตัดกระดาษ ✂️"]},
+            {q: "สีใดให้ความรู้สึก ร้อนแรง อบอุ่น? 🔥", a: "สีแดง 🔴", w: ["สีฟ้า 🔵", "สีเขียว 🟢", "สีขาว ⚪"]},
+            {q: "สีใดให้ความรู้สึก เย็นสบาย สดชื่น? ❄️", a: "สีฟ้า 🔵", w: ["สีส้ม 🍊", "สีแดง 🔴", "สีเหลือง 🟡"]},
+            {q: "สีใดมองแล้วรู้สึก ธรรมชาติ สบายตา? 🌲", a: "สีเขียว 🟢", w: ["สีแดง 🔴", "สีม่วง 🟣", "สีดำ ⚫"]}
+        ];
+
+        let poolIndex = 0;
+        for (let i = 0; i < 50; i++) {
+            let t = templates[poolIndex % templates.length];
+            let qObj = { q: t.q, opts: [t.a, ...t.w] };
+            qObj.opts.sort(() => Math.random() - 0.5);
+            qObj.ans = qObj.opts.indexOf(t.a);
+            allQuestions.push(qObj);
+            poolIndex++;
+        }
+        allQuestions.sort(() => Math.random() - 0.5);
+
+        /* =========================================
+           2. AUDIO ENGINE (Tone.js)
+        ========================================= */
+        let synth, popSynth, metalSynth;
+        
+        function initAudio() {
+            try {
+                Tone.start();
+                synth = new Tone.PolySynth(Tone.Synth, {
+                    oscillator: { type: "sine" },
+                    envelope: { attack: 0.05, decay: 0.1, sustain: 0.3, release: 1 }
+                }).toDestination();
+
+                popSynth = new Tone.Synth({
+                    oscillator: { type: "triangle" },
+                    envelope: { attack: 0.01, decay: 0.2, sustain: 0, release: 0.2 }
+                }).toDestination();
+
+                metalSynth = new Tone.MetalSynth({
+                    frequency: 200, envelope: { attack: 0.01, decay: 0.1, release: 0.01 },
+                    harmonicity: 5.1, modulationIndex: 32, resonance: 4000, octaves: 1.5
+                }).toDestination();
+                
+                synth.volume.value = -5;
+                popSynth.volume.value = -5;
+                metalSynth.volume.value = -15;
+            } catch (e) {
+                console.error("Audio init failed", e);
+            }
+        }
+
+        function playHoverSound() {
+            try { popSynth?.triggerAttackRelease("C6", "32n"); } catch(e){}
+        }
+
+        function playClickSound() {
+            try { popSynth?.triggerAttackRelease("G6", "16n"); } catch(e){}
+        }
+
+        function playCorrectSound() {
+            try { 
+                const now = Tone.now();
+                synth?.triggerAttackRelease("C5", "8n", now);
+                synth?.triggerAttackRelease("E5", "8n", now + 0.1);
+                synth?.triggerAttackRelease("G5", "4n", now + 0.2);
+                synth?.triggerAttackRelease("C6", "2n", now + 0.3);
+            } catch(e){}
+        }
+
+        function playWrongSound() {
+            try {
+                const now = Tone.now();
+                synth?.triggerAttackRelease("D4", "8n", now);
+                synth?.triggerAttackRelease("C#4", "8n", now + 0.15);
+                synth?.triggerAttackRelease("C4", "2n", now + 0.3);
+                metalSynth?.triggerAttackRelease("8n", now);
+            } catch(e){}
+        }
+
+        function playWinSound() {
+            try {
+                const now = Tone.now();
+                const notes = ["C5", "D5", "E5", "F5", "G5", "A5", "B5", "C6"];
+                notes.forEach((note, i) => {
+                    synth?.triggerAttackRelease(note, "16n", now + i * 0.1);
+                });
+                synth?.triggerAttackRelease(["C6", "E6", "G6"], "1m", now + notes.length * 0.1);
+            } catch(e){}
+        }
+
+        /* =========================================
+           3. GAME LOGIC
+        ========================================= */
+        let currentRoundQuestions = [];
+        let currentQIndex = 0;
+        let score = 0;
+        let isAnswering = false;
+
+        const screens = {
+            loading: document.getElementById('screen-loading'),
+            start: document.getElementById('screen-start'),
+            game: document.getElementById('screen-game'),
+            result: document.getElementById('screen-result')
+        };
+
+        function showScreen(screenName) {
+            Object.values(screens).forEach(s => s.classList.add('hidden'));
+            screens[screenName].classList.remove('hidden');
+        }
+
+        function startGame() {
+            initAudio();
+            playClickSound();
+            
+            allQuestions.sort(() => Math.random() - 0.5);
+            currentRoundQuestions = allQuestions.slice(0, 10); // สุ่มคัดเลือกข้อสอบออกมา 10 ข้อ
+            
+            currentQIndex = 0;
+            score = 0;
+            updateScoreUI();
+            
+            showScreen('game');
+            loadQuestion();
+        }
+
+        function loadQuestion() {
+            isAnswering = false;
+            const qData = currentRoundQuestions[currentQIndex];
+            
+            document.getElementById('q-number').innerText = `${currentQIndex + 1}/10`;
+            document.getElementById('question-text').innerText = qData.q;
+            
+            for(let i=0; i<4; i++) {
+                const btn = document.getElementById(`btn-${i}`);
+                btn.innerText = qData.opts[i];
+                btn.className = `hand-interact jelly-btn text-white text-xl md:text-3xl font-bold p-2 flex items-center justify-center text-center break-words`;
+                const colors = ['bg-yellow-400', 'bg-sky-400', 'bg-pink-400', 'bg-purple-400'];
+                btn.classList.add(colors[i]);
+                
+                const newBtn = btn.cloneNode(true);
+                btn.parentNode.replaceChild(newBtn, btn);
+                newBtn.addEventListener('click', () => handleAnswer(i, newBtn));
+            }
+        }
+
+        function handleAnswer(selectedIndex, btnElement) {
+            if (isAnswering) return;
+            isAnswering = true;
+            
+            const qData = currentRoundQuestions[currentQIndex];
+            const isCorrect = (selectedIndex === qData.ans);
+
+            btnElement.classList.add('simulated-active');
+            setTimeout(() => btnElement.classList.remove('simulated-active'), 150);
+
+            if (isCorrect) {
+                score++;
+                updateScoreUI();
+                playCorrectSound();
+                btnElement.classList.add('anim-correct');
+                createStarParticles(btnElement);
+            } else {
+                playWrongSound();
+                btnElement.classList.add('anim-wrong');
+                const correctBtn = document.getElementById(`btn-${qData.ans}`);
+                correctBtn.classList.remove('bg-yellow-400','bg-sky-400','bg-pink-400','bg-purple-400');
+                correctBtn.classList.add('bg-green-400', 'border-green-200');
+            }
+
+            setTimeout(() => {
+                currentQIndex++;
+                if (currentQIndex < 10) {
+                    loadQuestion();
+                } else {
+                    endGame();
+                }
+            }, 2000);
+        }
+
+        function updateScoreUI() {
+            document.getElementById('score').innerText = score;
+        }
+
+        function endGame() {
+            showScreen('result');
+            document.getElementById('final-score').innerText = score;
+            
+            let msg = "พยายามได้ดีมากจ้า! 👍";
+            if(score === 10) msg = "อัจฉริยะศิลปะตัวน้อยระดับเทพ! 🏆✨";
+            else if(score >= 7) msg = "เก่งสุดยอดเลยลูก! 🌟";
+            else if(score >= 5) msg = "เก่งมากๆ ผ่านครึ่งแล้วจ้า! 🎉";
+            document.getElementById('result-message').innerText = msg;
+
+            playWinSound();
+            createConfetti();
+        }
+
+        function resetGame() {
+            playClickSound();
+            startGame();
+        }
+
+        /* =========================================
+           4. VISUAL EFFECTS (Particles & Confetti)
+        ========================================= */
+        function createStarParticles(targetEl) {
+            const rect = targetEl.getBoundingClientRect();
+            const centerX = rect.left + rect.width / 2;
+            const centerY = rect.top + rect.height / 2;
+
+            for (let i = 0; i < 8; i++) {
+                const star = document.createElement('div');
+                star.className = 'star-particle';
+                star.style.left = `${centerX - 10}px`;
+                star.style.top = `${centerY - 10}px`;
+                
+                const angle = (i / 8) * (2 * Math.PI) + (Math.random() * 0.5);
+                const distance = 80 + Math.random() * 50;
+                star.style.setProperty('--tx', `${Math.cos(angle) * distance}px`);
+                star.style.setProperty('--ty', `${Math.sin(angle) * distance}px`);
+                
+                document.body.appendChild(star);
+                setTimeout(() => star.remove(), 800);
+            }
+        }
+
+        function createConfetti() {
+            const emojis = ['💖', '⭐', '☁️', '🌙', '🎉', '🎈', '✨'];
+            for (let i = 0; i < 40; i++) {
+                const conf = document.createElement('div');
+                conf.className = 'confetti-emoji';
+                conf.innerText = emojis[Math.floor(Math.random() * emojis.length)];
+                conf.style.left = `${Math.random() * 100}vw`;
+                conf.style.animationDuration = `${2 + Math.random() * 3}s`;
+                conf.style.animationDelay = `${Math.random() * 1.5}s`;
+                document.body.appendChild(conf);
+                setTimeout(() => conf.remove(), 6000);
+            }
+        }
+
+        /* =========================================
+           5. AR CAMERA & MEDIAPIPE (True Mirror System)
+        ========================================= */
+        const videoElement = document.getElementById('webcam');
+        const canvasElement = document.getElementById('camera-layer');
+        const canvasCtx = canvasElement.getContext('2d');
+        const cursorEl = document.getElementById('ar-cursor');
+        const cursorRing = document.getElementById('cursor-ring');
+        
+        let cursorX = 0;
+        let cursorY = 0;
+        let isHandVisible = false;
+
+        let hoverTarget = null;
+        let hoverTimer = 0;
+        const HOVER_DURATION = 1200; 
+        let lastTime = performance.now();
+
+        const hands = new Hands({locateFile: (file) => {
+            return `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`;
+        }});
+
+        hands.setOptions({
+            maxNumHands: 1,
+            modelComplexity: 1,
+            minDetectionConfidence: 0.6,
+            minTrackingConfidence: 0.6
+        });
+
+        hands.onResults((results) => {
+            if(canvasElement.width !== window.innerWidth || canvasElement.height !== window.innerHeight) {
+                canvasElement.width = window.innerWidth;
+                canvasElement.height = window.innerHeight;
+            }
+
+            canvasCtx.save();
+            canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+            
+            // ระบบส่องกระจกสะท้อนแบบสมบูรณ์ พลิก Canvas แนวนอนเพื่อให้ภาพกล้องและมือตรงกันเป็นธรรมชาติ
+            canvasCtx.scale(-1, 1);
+            canvasCtx.translate(-canvasElement.width, 0);
+            
+            canvasCtx.drawImage(results.image, 0, 0, canvasElement.width, canvasElement.height);
+
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                isHandVisible = true;
+                const landmarks = results.multiHandLandmarks[0];
+                
+                // วาดเส้นและจุดโครงกระดูกมือให้ตรงกับวิดีโอกระจกเงา
+                drawConnectors(canvasCtx, landmarks, HAND_CONNECTIONS, {color: '#ffffff', lineWidth: 4});
+                drawLandmarks(canvasCtx, landmarks, {color: '#ff1493', lineWidth: 2, radius: 4});
+
+                // ดึงพิกัดปลายนิ้วชี้ (Landmark 8)
+                const indexFingerTip = landmarks[8];
+                
+                // ปรับแก้อัตราพิกัดเป้าเล็งตามตำแหน่งกระจกสะท้อนจริง
+                cursorX = (1 - indexFingerTip.x) * window.innerWidth;
+                cursorY = indexFingerTip.y * window.innerHeight;
+                
+            } else {
+                isHandVisible = false;
+            }
+            canvasCtx.restore();
+        });
+
+        const camera = new Camera(videoElement, {
+            onFrame: async () => {
+                await hands.send({image: videoElement});
+            },
+            width: 1280,
+            height: 720
+        });
+
+        camera.start().then(() => {
+            showScreen('start');
+        }).catch(err => {
+            document.querySelector('#screen-loading p').innerText = "เกิดข้อผิดพลาดในการเปิดกล้อง โปรดรีเฟรชแล้วอนุญาตใหม่นะคะ";
+        });
+
+        /* =========================================
+           6. HOVER-TO-CLICK ENGINE
+        ========================================= */
+        const RING_CIRCUMFERENCE = 163.36; 
+
+        function updateHoverLogic() {
+            const now = performance.now();
+            const dt = now - lastTime;
+            lastTime = now;
+
+            if (isHandVisible) {
+                cursorEl.classList.add('visible');
+                cursorEl.style.transform = `translate(${cursorX}px, ${cursorY}px)`;
+
+                cursorEl.parentElement.style.pointerEvents = "none";
+                const elementsUnderPointer = document.elementsFromPoint(cursorX, cursorY);
+                const interactable = elementsUnderPointer.find(el => el.classList && el.classList.contains('hand-interact'));
+
+                if (interactable && !isAnswering) {
+                    if (hoverTarget !== interactable) {
+                        hoverTarget = interactable;
+                        hoverTimer = 0;
+                        playHoverSound();
+                        interactable.style.transform = 'scale(1.05)';
+                    } else {
+                        hoverTimer += dt;
+                        const progress = Math.min(hoverTimer / HOVER_DURATION, 1);
+                        cursorRing.style.strokeDashoffset = RING_CIRCUMFERENCE * (1 - progress);
+
+                        if (hoverTimer >= HOVER_DURATION) {
+                            playClickSound();
+                            interactable.style.transform = ''; 
+                            interactable.click();
+                            hoverTarget = null;
+                            hoverTimer = 0;
+                            cursorRing.style.strokeDashoffset = RING_CIRCUMFERENCE;
+                        }
+                    }
+                } else {
+                    if (hoverTarget) {
+                        hoverTarget.style.transform = ''; 
+                    }
+                    hoverTarget = null;
+                    hoverTimer = 0;
+                    cursorRing.style.strokeDashoffset = RING_CIRCUMFERENCE;
+                }
+            } else {
+                cursorEl.classList.remove('visible');
+                hoverTarget = null;
+                hoverTimer = 0;
+                cursorRing.style.strokeDashoffset = RING_CIRCUMFERENCE;
+            }
+
+            requestAnimationFrame(updateHoverLogic);
+        }
+
+        requestAnimationFrame(updateHoverLogic);
+
+    </script>
+</body>
+</html>
